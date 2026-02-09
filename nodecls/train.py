@@ -35,6 +35,11 @@ if __name__ == "__main__":
         choices=["GraphSAGE", "GAT", "GATv2"],
         default="GraphSAGE")
     parser.add_argument(
+        "--norm-type",
+        type=str,
+        choices=["batch", "layer"],
+    )
+    parser.add_argument(
         "--eval-metric",
         type=str,
         choices=["accuracy", "auc", "f1", "mse"],
@@ -72,6 +77,7 @@ if __name__ == "__main__":
             hidden_channels=args.hidden_channels,
             out_channels=args.num_classes,
             layer_name=args.layer_name,
+            norm_type=args.norm_type,
             num_layers=args.num_layers,
             in_dropout=args.input_dropout,
             dropout=args.dropout,
@@ -90,6 +96,7 @@ if __name__ == "__main__":
             in_channels=datamodule.train_dataset[0]["x"].shape[-1],
             hidden_channels=args.hidden_channels,
             out_channels=args.num_classes,
+            norm_type=args.norm_type,
             num_layers=args.num_layers,
             in_dropout=args.input_dropout,
             dropout=args.dropout,
@@ -114,10 +121,10 @@ if __name__ == "__main__":
                 save_top_k=1,
                 save_last=True,
                 mode=best_mode,
-                monitor="val_result",
+                monitor="val_metric",
                 save_weights_only=True,
                 save_on_train_epoch_end=False,
-                filename="{epoch}-{step}-{val_loss:.3f}-{val_result:.3f}",
+                filename="{epoch}-{step}-{val_loss:.3f}-{val_metric:.3f}",
             ),
         ],
     )
