@@ -20,19 +20,22 @@ class MultiLayerPerceptron(nn.Module):
         num_layers=3,
         in_dropout=0.1,
         dropout=0.5,
-        batch_norm=True,
+        norm_type="batch",
         residual=True,
     ):
         super(MultiLayerPerceptron, self).__init__()
         self.num_layers = num_layers
         self.in_dropout = in_dropout
-        self.batch_norm = batch_norm
         self.residual = residual
-        
-        if self.batch_norm:
-            self.bn_layers = nn.ModuleList()
-            self.bn_layers.extend([
-                nn.BatchNorm1d(hidden_channels)
+        self.NORM_TYPES = {
+            "batch": nn.BatchNorm1d,
+            "layer": nn.LayerNorm,
+        }
+        self.norm = self.NORM_TYPES.get(norm_type)
+        if self.norm:
+            self.norm_layers = nn.ModuleList()
+            self.norm_layers.extend([
+                self.norm(hidden_channels)
                 for _ in range(num_layers)
             ])
         self.linear_layers = nn.ModuleList()
@@ -43,9 +46,10 @@ class MultiLayerPerceptron(nn.Module):
             self.linear_layers.append(
                 nn.Linear(channels, hidden_channels)
             )
-            self.proj_layers.append(
-                nn.Linear(channels, hidden_channels)
-            )
+            if self.residual:
+                self.proj_layers.append(
+                    nn.Linear(channels, hidden_channels)
+                )
             channels = hidden_channels
     
         self.input_dropout = nn.Dropout(in_dropout)
@@ -63,8 +67,8 @@ class MultiLayerPerceptron(nn.Module):
             if self.residual:
                 z = self.proj_layers[i](z)
                 x = x + z
-            if self.batch_norm:
-                x = self.bn_layers[i](x)
+            if self.norm:
+                x = self.norm_layers[i](x)
             x = self.activation(x)
             x = self.dropout(x)
 
@@ -82,7 +86,7 @@ class MLPModel(L.LightningModule):
         hidden_channels=128,
         out_channels=1,
         residual=True,
-        batch_norm=True,
+        norm_type="batch",
         num_layers=3,
         in_dropout=0.1,
         dropout=0.5,
@@ -95,7 +99,7 @@ class MLPModel(L.LightningModule):
             hidden_channels=hidden_channels,
             out_channels=out_channels,
             residual=residual,
-            batch_norm=batch_norm,
+            norm_type=norm_type,
             num_layers=num_layers,
             in_dropout=in_dropout,
             dropout=dropout,
@@ -122,6 +126,8 @@ class MLPModel(L.LightningModule):
 
     def forward(self, x, y):
         outputs = self.model(x)
+        if self.eval_metric == "mse":
+            outputs = outputs.squeeze(-1)
         loss = self.criterion(outputs, y)
         return loss, outputs
 
@@ -155,7 +161,7 @@ class MLPModel(L.LightningModule):
             batch, batch_idx, step_mode="val")
         self.metric(outputs, labels)
         self.log_dict(
-            {"val_loss": loss, "val_result": self.metric},
+            {"val_loss": loss, "val_metric": self.metric},
             on_step=False,
             on_epoch=True,
             prog_bar=True,
@@ -182,7 +188,7 @@ class MLPModel(L.LightningModule):
         ) / len(self.test_outputs)
         test_metric = self.metric(predictions, labels)
         self.log_dict(
-            {"test_loss": test_loss, f"test_{self.eval_metric}": test_metric}
+            {"test_loss": test_loss, f"test_metric_{self.eval_metric}": test_metric}
         )
         self.test_outputs.clear()
         self.metric.reset()
