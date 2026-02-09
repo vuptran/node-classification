@@ -11,6 +11,7 @@ python nodecls/train.py \
   --checkpoint-path ./work_dirs/ogbn_arxiv/gnn/ \
   --hidden-channels 256 \
   --num-layers 4 \
+  --norm-type batch \
   --input-dropout 0.1 \
   --dropout 0.5 \
   --learning-rate 0.0005 \
