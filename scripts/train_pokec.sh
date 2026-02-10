@@ -11,6 +11,7 @@ python nodecls/train.py \
   --checkpoint-path ./work_dirs/pokec/gnn/ \
   --hidden-channels 256 \
   --num-layers 7 \
+  --norm-type batch \
   --input-dropout 0.0 \
   --dropout 0.2 \
   --learning-rate 0.0005 \

@@ -33,7 +33,7 @@ class MessagePassingNN(nn.Module):
         out_channels,
         layer_name="GraphSAGE",
         residual=True,
-        batch_norm=True,
+        norm_type="batch",
         num_layers=3,
         in_dropout=0.1,
         dropout=0.5,
@@ -41,16 +41,20 @@ class MessagePassingNN(nn.Module):
         super(MessagePassingNN, self).__init__()
         self.num_layers = num_layers
         self.in_dropout = in_dropout
-        self.batch_norm = batch_norm
+        self.norm_type = norm_type
         self.residual = residual
-        
-        self.conv_layers = nn.ModuleList()
-        if self.batch_norm:
-            self.bn_layers = nn.ModuleList()
-            self.bn_layers.extend([
-                nn.BatchNorm1d(hidden_channels)
+        self.NORM_TYPES = {
+            "batch": nn.BatchNorm1d,
+            "layer": nn.LayerNorm,
+        }
+        self.norm = self.NORM_TYPES.get(norm_type)
+        if self.norm:
+            self.norm_layers = nn.ModuleList()
+            self.norm_layers.extend([
+                self.norm(hidden_channels)
                 for _ in range(num_layers)
             ])
+        self.conv_layers = nn.ModuleList()
         self.proj_layers = nn.ModuleList()
         
         layer_conv = CONV_TYPES[layer_name]
@@ -62,9 +66,10 @@ class MessagePassingNN(nn.Module):
                     out_channels=hidden_channels,
                 )
             )
-            self.proj_layers.append(
-                nn.Linear(channels, hidden_channels)
-            )
+            if self.residual:
+                self.proj_layers.append(
+                    nn.Linear(channels, hidden_channels)
+                )
             channels = hidden_channels
         
         self.activation = nn.ReLU(inplace=True)
@@ -82,8 +87,8 @@ class MessagePassingNN(nn.Module):
             if self.residual:
                 z = self.proj_layers[i](z)
                 x = x + z
-            if self.batch_norm:
-                x = self.bn_layers[i](x)
+            if self.norm:
+                x = self.norm_layers[i](x)
             x = self.activation(x)
             x = self.dropout(x)
         
@@ -102,7 +107,7 @@ class GNNModel(L.LightningModule):
         out_channels=1,
         layer_name="GraphSAGE",
         residual=True,
-        batch_norm=True,
+        norm_type="batch",
         num_layers=3,
         in_dropout=0.1,
         dropout=0.5,
@@ -110,19 +115,19 @@ class GNNModel(L.LightningModule):
         eval_metric="accuracy",
     ):
         super().__init__()
-        self.eval_metric = eval_metric
         self.model = MessagePassingNN(
             in_channels=in_channels,
             hidden_channels=hidden_channels,
             out_channels=out_channels,
             layer_name=layer_name,
             residual=residual,
-            batch_norm=batch_norm,
+            norm_type=norm_type,
             num_layers=num_layers,
             in_dropout=in_dropout,
             dropout=dropout,
         )
         self.test_outputs = []
+        self.eval_metric = eval_metric
         self.criterion = nn.CrossEntropyLoss()
         if eval_metric in ["f1", "accuracy"]:
             METRICS = {
@@ -146,6 +151,8 @@ class GNNModel(L.LightningModule):
         if masks is not None:
             outputs = outputs[masks]
             y = y[masks]
+        if self.eval_metric == "mse":
+            outputs = outputs.squeeze(-1)
         loss = self.criterion(outputs, y)
         return loss, outputs, y
 
@@ -181,7 +188,7 @@ class GNNModel(L.LightningModule):
             batch, batch_idx, step_mode="val")
         self.metric(outputs, labels)
         self.log_dict(
-            {"val_loss": loss, "val_result": self.metric},
+            {"val_loss": loss, "val_metric": self.metric},
             on_step=False,
             on_epoch=True,
             prog_bar=True,
@@ -208,7 +215,7 @@ class GNNModel(L.LightningModule):
         ) / len(self.test_outputs)
         test_metric = self.metric(predictions, labels)
         self.log_dict(
-            {"test_loss": test_loss, f"test_{self.eval_metric}": test_metric}
+            {"test_loss": test_loss, f"test_metric_{self.eval_metric}": test_metric}
         )
         self.test_outputs.clear()
         self.metric.reset()
